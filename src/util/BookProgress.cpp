@@ -1,6 +1,7 @@
 #include "BookProgress.h"
 
 #include <Epub.h>
+#include <Epub/Fb2.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
@@ -30,6 +31,7 @@ int loadBookProgress(const std::string& path) {
     const int total = size >= 6 ? data[4] | (data[5] << 8) : 0;
     uint32_t before, through, bookSize, first;
     if (!BookMetadataCache::readProgressSizes(cache, spine, before, through, bookSize, first)) return -1;
+    if (FsHelpers::hasFb2Extension(path) && !Fb2::hasCompleteCache(cache)) return -1;
     if (Txt::isTxtOrMd(path) && !Txt::validateCache(path, cache, first)) return -1;
     const float fraction = total > 0 && page != UINT16_MAX ? std::clamp(float(page) / total, 0.0f, 1.0f) : 0;
     const float progress = (float(before) + fraction * float(through - before)) / float(bookSize);

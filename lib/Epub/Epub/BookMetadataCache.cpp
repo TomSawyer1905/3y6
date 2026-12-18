@@ -101,7 +101,7 @@ bool BookMetadataCache::endContentOpfPass() {
   return flushed;
 }
 
-bool BookMetadataCache::beginTocPass() {
+bool BookMetadataCache::beginTocPass(bool indexHrefs) {
   LOG_DBG("BMC", "Beginning toc pass");
 
   if (!Storage.openFileForRead("BMC", cachePath + tmpSpineBinFile, spineFile)) {
@@ -114,7 +114,7 @@ bool BookMetadataCache::beginTocPass() {
   }
 
   spineHrefIndex.reset();
-  if (spineCount >= LARGE_SPINE_THRESHOLD) {
+  if (indexHrefs && spineCount >= LARGE_SPINE_THRESHOLD) {
     spineHrefIndex = makeUniqueNoThrow<std::deque<SpineHrefIndexEntry>>();
     if (!spineHrefIndex) {
       // createTocEntry then scans the spine file for every TOC entry.
@@ -172,7 +172,8 @@ bool BookMetadataCache::endWrite() {
   return true;
 }
 
-bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata) {
+bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMetadata& metadata,
+                                     const bool cachedChapters) {
   // Open all three files, writing to meta, reading from spine and toc
   if (!Storage.openFileForWrite("BMC", cachePath + bookBinFile, bookFile)) {
     return false;
@@ -253,7 +254,8 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
     }
   }
 
-  const bool isZip = !FsHelpers::hasTxtExtension(epubPath) && !FsHelpers::hasMarkdownExtension(epubPath);
+  const bool isZip =
+      !cachedChapters && !FsHelpers::hasTxtExtension(epubPath) && !FsHelpers::hasMarkdownExtension(epubPath);
   ZipFile zip(epubPath);
   std::optional<std::deque<uint32_t>> spineSizes;
   size_t rawSize = 0;
@@ -303,13 +305,14 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       }
       LOG_DBG("BMC", "Batch lookup matched %d/%d spine items", matched, spineCount);
     }
-  } else {
+  } else if (!cachedChapters) {
     HalFile rawFile;
     if (Storage.openFileForRead("BMC", epubPath, rawFile)) {
       rawSize = rawFile.size();
     }
   }
 
+  bool sizesValid = true;
   uint32_t cumSize = 0;
   spineIn.seek(0);
   int lastSpineTocIndex = -1;
@@ -336,6 +339,16 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
       }
     }
 
+    if (cachedChapters) {
+      HalFile chapter;
+      if (!Storage.openFileForRead("BMC", cachePath + "/html/" + spineEntry.href, chapter) ||
+          chapter.size() > UINT32_MAX - cumSize) {
+        LOG_ERR("BMC", "Could not size cached chapter %d", i);
+        sizesValid = false;
+        break;
+      }
+      itemSize = chapter.size();
+    }
     cumSize += itemSize;
     spineEntry.cumulativeSize = cumSize;
     writeSpineEntryTo(bookOut, spineEntry);
@@ -357,7 +370,7 @@ bool BookMetadataCache::buildBookBin(const std::string& epubPath, const BookMeta
   spineFile.close();
   tocFile.close();
 
-  if (!written) {
+  if (!written || !sizesValid) {
     // A short write (card full/removed) would leave a truncated book.bin that
     // still passes the version check on load; remove it so the next open rebuilds.
     LOG_ERR("BMC", "Failed writing book.bin, removing truncated file");
@@ -407,15 +420,15 @@ void BookMetadataCache::createSpineEntry(const std::string& href) {
 }
 
 void BookMetadataCache::createTocEntry(const std::string& title, const std::string& href, const std::string& anchor,
-                                       const uint8_t level) {
+                                       const uint8_t level, const int16_t knownSpineIndex) {
   if (!buildMode || !tocFile || !spineFile) {
     LOG_DBG("BMC", "createTocEntry called but not in build mode");
     return;
   }
 
-  int16_t spineIndex = -1;
+  int16_t spineIndex = knownSpineIndex;
 
-  if (spineHrefIndex) {
+  if (spineIndex < 0 && spineHrefIndex) {
     uint64_t targetHash = fnvHash64(href);
     uint16_t targetLen = static_cast<uint16_t>(href.size());
 
@@ -433,7 +446,7 @@ void BookMetadataCache::createTocEntry(const std::string& title, const std::stri
     if (spineIndex == -1) {
       LOG_DBG("BMC", "createTocEntry: Could not find spine item for TOC href %s", href.c_str());
     }
-  } else {
+  } else if (spineIndex < 0) {
     spineFile.seek(0);
     for (int i = 0; i < spineCount; i++) {
       auto spineEntry = readSpineEntry(spineFile);

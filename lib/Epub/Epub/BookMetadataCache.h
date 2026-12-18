@@ -109,14 +109,15 @@ class BookMetadataCache {
   bool beginContentOpfPass();
   void createSpineEntry(const std::string& href);
   bool endContentOpfPass();
-  bool beginTocPass();
-  void createTocEntry(const std::string& title, const std::string& href, const std::string& anchor, uint8_t level);
+  bool beginTocPass(bool indexHrefs = true);
+  void createTocEntry(const std::string& title, const std::string& href, const std::string& anchor, uint8_t level,
+                      int16_t knownSpineIndex = -1);
   bool endTocPass();
   bool endWrite();
   bool cleanupTmpFiles() const;
 
   // Post-processing to update mappings and sizes
-  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata);
+  bool buildBookBin(const std::string& epubPath, const BookMetadata& metadata, bool cachedChapters = false);
 
   // Reading phase (read mode)
   bool load();

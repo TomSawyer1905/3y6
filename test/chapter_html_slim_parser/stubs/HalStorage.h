@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace HalFileTest {
@@ -97,6 +98,15 @@ class HalStorage {
     return true;
   }
   bool remove(const std::string& path) { return std::remove(resolvePath(path).c_str()) == 0; }
+  bool mkdir(const char* path) {
+    std::error_code error;
+    return std::filesystem::create_directories(path, error);
+  }
+  bool removeDir(const char* path) {
+    std::error_code error;
+    std::filesystem::remove_all(path, error);
+    return !error;
+  }
   bool rename(const char* from, const char* to) { return std::rename(from, to) == 0; }
 };
 

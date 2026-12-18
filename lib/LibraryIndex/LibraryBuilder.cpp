@@ -337,7 +337,8 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   const int priorIndex = findPrior(st, entry.pathHash);
 
   const bool isXtc = FsHelpers::hasXtcExtension(name);
-  const bool extractionExpected = st.readMetadata && (FsHelpers::hasEpubExtension(name) || isXtc);
+  const bool extractionExpected =
+      st.readMetadata && (FsHelpers::hasEpubExtension(name) || FsHelpers::hasFb2Extension(name) || isXtc);
   const uint8_t expectedStatus = extractionExpected ? CLIX_METADATA_EXTRACTED : CLIX_METADATA_NOT_ATTEMPTED;
   bool reuseMetadata = false;
   ClixRecord priorRecord{};
@@ -373,8 +374,7 @@ int findPrior(WalkState& st, const uint64_t pathHash) {
   }
 
   // Prefer the reader's existing cache. For an unopened book, loadMetadata()
-  // reuses the same EPUB parser but stops before the manifest, so this never
-  // builds spine, TOC, CSS, cover, or section caches during the library walk.
+  // reads only the metadata needed for indexing without building a book cache.
   if (!reuseMetadata && extractionExpected) {
     st.stats->parsed++;
     std::string bookTitle;
@@ -1102,7 +1102,8 @@ bool isLibraryBookFile(const std::string_view path) {
     start = slash + 1;
   }
   return FsHelpers::checkFileExtension(path, ".epub") || FsHelpers::checkFileExtension(path, ".txt") ||
-         FsHelpers::checkFileExtension(path, ".md") || FsHelpers::hasXtcExtension(path);
+         FsHelpers::checkFileExtension(path, ".md") || FsHelpers::hasFb2Extension(path) ||
+         FsHelpers::hasXtcExtension(path);
 }
 
 bool markLibraryIndexDirty() {

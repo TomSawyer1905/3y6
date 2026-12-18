@@ -126,6 +126,8 @@ The Browse Files screen acts as a file and folder browser. The full path to the 
 * **Delete Files or Folders:** Hold and release **Confirm** to delete the selected file or folder. You will be given an option to either confirm or cancel. Multiple files can be selected for deletion in a single operation.
 * **Rename or Move:** Files can be renamed or moved to a different folder from within the browse screen.
 
+**FB2 books:** Copy a plain `.fb2` file to the SD card and open it from Browse Files or Library. The reader indexes the book the first time you open it. It supports UTF-8 and Windows-1251 text, chapter navigation and saved reading position. Library reads the book title and author when **Use Book Metadata** is enabled. FB2 archives, embedded illustrations and separate notes or comments are skipped.
+
 ### 3.4 Library Screen
 
 The Library indexes up to 4,096 supported books on the SD card and shows their titles and authors without requiring you to remember their folders. Its three tabs provide different views. An arrow beside the active tab shows the sort direction:

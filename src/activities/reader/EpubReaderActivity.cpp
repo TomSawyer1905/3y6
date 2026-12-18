@@ -1,6 +1,7 @@
 #include "EpubReaderActivity.h"
 
 #include <BlePageTurner.h>
+#include <Epub/Fb2.h>
 #include <Epub/Page.h>
 #include <Epub/blocks/TextBlock.h>
 #include <FontCacheManager.h>
@@ -273,7 +274,9 @@ bool EpubReaderActivity::loadBook() {
     return false;
   }
 
-  const bool uncached = !Storage.exists((loadedEpub->getCachePath() + "/book.bin").c_str());
+  const auto& cache = loadedEpub->getCachePath();
+  const bool uncached = !Storage.exists((cache + "/book.bin").c_str()) ||
+                        (FsHelpers::hasFb2Extension(bookPath) && !Fb2::hasCompleteCache(cache));
   if (uncached) {
     disableFastInitialRefresh();
     GUI.drawPopup(renderer, tr(STR_INDEXING));
@@ -1640,13 +1643,12 @@ bool EpubReaderActivity::skipPages(int amount) {
   return false;
 }
 
-// Failed protected open: show the standard option dialog (wrapped message)
-// instead of silently falling back to the previous screen. Exact error
-// strings are set by openProtectedBook (ContentProtection.cpp).
+// Keep the reader open long enough to show protected-book and FB2 indexing failures.
 bool EpubReaderActivity::handleLoadFailure() {
-  if (loadProtectionError.empty()) return false;
+  const bool isFb2 = FsHelpers::hasFb2Extension(bookPath);
+  if (loadProtectionError.empty() && !isFb2) return false;
   const std::string& perr = loadProtectionError;
-  StrId msg = StrId::STR_DRM_PROTECTED_FILE;
+  StrId msg = isFb2 ? StrId::STR_INDEX_FAILED : StrId::STR_DRM_PROTECTED_FILE;
   bool offerSync = false;
   if (perr == "access expired") {
     msg = StrId::STR_LOAN_EXPIRED;

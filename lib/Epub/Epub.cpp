@@ -21,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Epub/Fb2.h"
 #include "Epub/parsers/ContainerParser.h"
 #include "Epub/parsers/ContentOpfParser.h"
 #include "Epub/parsers/TocNavParser.h"
@@ -533,7 +534,8 @@ bool Epub::openProtection() {
 bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
   LOG_DBG("EBP", "Loading ePub: %s", filepath.c_str());
 
-  if (!openProtection()) return false;
+  const bool isFb2 = FsHelpers::hasFb2Extension(filepath);
+  if (!isFb2 && !openProtection()) return false;
 
   // Initialize spine/TOC cache
   bookMetadataCache = makeUniqueNoThrow<BookMetadataCache>(cachePath);
@@ -542,6 +544,11 @@ bool Epub::load(const bool buildIfMissing, const bool skipLoadingCss) {
   if (!bookMetadataCache || !cssParser) {
     LOG_ERR("EBP", "OOM: metadata cache or CSS parser");
     return false;
+  }
+
+  if (isFb2) {
+    if (Fb2::hasCompleteCache(cachePath) && bookMetadataCache->load()) return true;
+    return buildIfMissing && Fb2::buildCache(filepath, cachePath, *bookMetadataCache);
   }
 
   // Try to load existing cache first
@@ -736,12 +743,15 @@ bool Epub::loadMetadata(std::string& title, std::string& author) {
     return true;
   }
 
+  const bool isFb2 = FsHelpers::hasFb2Extension(filepath);
   auto metadataCache = makeUniqueNoThrow<BookMetadataCache>(cachePath);
+  if (isFb2 && !Fb2::hasCompleteCache(cachePath)) return Fb2::readMetadata(filepath, title, author);
   if (metadataCache && metadataCache->load()) {
     title = metadataCache->coreMetadata.title;
     author = metadataCache->coreMetadata.author;
     return true;
   }
+  if (isFb2) return Fb2::readMetadata(filepath, title, author);
   if (!metadataCache) {
     LOG_ERR("EBP", "Could not allocate metadata cache reader");
   }
@@ -1215,6 +1225,13 @@ bool Epub::readItemContentsToStream(const std::string& itemHref, Print& out, con
     return Txt::streamTxtToHtml(filepath, out);
   }
 
+  if (FsHelpers::hasFb2Extension(filepath)) {
+    // The section reader normally consumes the generated XHTML directly. A missing
+    // chapter cannot be extracted from the source; rebuild on the next book open.
+    Fb2::invalidateCache(cachePath);
+    return false;
+  }
+
   const std::string path = FsHelpers::normalisePath(itemHref);
 
   if (decryptor && decryptor->isEncrypted(path)) {
@@ -1248,6 +1265,7 @@ bool Epub::extractItemToFile(const std::string& itemHref, const std::string& des
 }
 
 bool Epub::getItemSize(const std::string& itemHref, size_t* size) const {
+  if (FsHelpers::hasFb2Extension(filepath)) return Fb2::chapterSize(cachePath, itemHref, size);
   if (Txt::isTxtOrMd(filepath)) {
     HalFile f;
     if (Storage.openFileForRead("EBP", filepath, f)) {
